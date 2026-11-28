@@ -22,7 +22,8 @@ button{font:inherit;color:inherit;touch-action:manipulation}
 
 #top{position:absolute;left:0;right:0;top:0;padding:calc(8px + env(safe-area-inset-top)) 12px 0;
   display:flex;align-items:center;justify-content:space-between;pointer-events:none}
-#top .brand{font-weight:800;font-size:15px;letter-spacing:-.02em;display:flex;align-items:center;gap:6px;color:#FFF4E0}
+#top .links{display:flex;gap:6px;flex:none}
+#top .brand{min-width:0;overflow:hidden;white-space:nowrap;font-weight:800;font-size:15px;letter-spacing:-.02em;display:flex;align-items:center;gap:6px;color:#FFF4E0}
 #top .tag{font-size:11px;font-weight:800;background:#8A7868;color:#fff;padding:2px 7px;border-radius:999px}
 #top .tag[data-m=on]{background:#2F9E6E}
 #top .tag[data-m=waiting],#top .tag[data-m=connecting]{background:#C9902B}
@@ -171,7 +172,7 @@ button{font:inherit;color:inherit;touch-action:manipulation}
 <canvas id="c" aria-label="크리스마스 트리가 있는 3D 거실" tabindex="-1"></canvas>
 <div id="top">
   <div class="brand">트리 같이 꾸미기<span class="tag" id="net" hidden></span></div>
-  <a href="../nolja/">놀자방 홈</a>
+  <div class="links"><a id="vilBtn" href="village.html">🏘️ 마을</a><a href="../nolja/">놀자방 홈</a></div>
 </div>
 <div id="inapp" hidden>
   <p>앱 안 브라우저로 열렸어요.<small>여기서는 3D 화면이나 친구와의 연결이 안 될 수 있어요. 주소를 복사해 기본 브라우저(사파리·크롬)에 붙여 열어 주세요.</small></p>
@@ -333,6 +334,10 @@ window.__fallback = function () {
   }
   Array.prototype.forEach.call(document.querySelectorAll('.copyurl'), function (b) { b.addEventListener('click', function () { copy(b); }); });
 })();
+</script>
+<script>
+// 마을 초대 링크(#vil=이름)는 마을 광장에서 연다
+if (/^#vil=[a-z0-9]{6,20}$/.test(location.hash)) location.replace('village.html' + location.search + location.hash);
 </script>
 <script nomodule>window.__fallback();</script>
 <script type="module" src="./app.js" onerror="window.__fallback()"></script>

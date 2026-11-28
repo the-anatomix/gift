@@ -38,6 +38,7 @@ import { makeCinema } from './cinema.js';
 import { makePhotos } from './photo.js';
 import { makeAdmin } from './admin.js';
 import { makeHood } from './hood.js';
+import { makeVil, vilSync } from './vil.js';
 import { ADMINS } from './catalog.js';
 import { makeCheers } from './cheers.js';
 import { makePizza } from './pizza.js';
@@ -113,6 +114,10 @@ if (typeof dev !== 'string' || !/^[a-z0-9]{6,24}$/.test(dev)) { dev = Array.from
 // 방마다 따로 저장한다(혼자 꾸민 내 방은 ROOM_KEY, 같이 꾸미는 방은 ROOM_KEY-방이름). 구경하는 방은 저장하지 않는다.
 // 이웃 (hood.js): 내 집의 주소(한 번 정해지면 그대로), 친구 목록, 이웃집 목록
 const hood = makeHood({ store, key });
+// 마을 (vil.js · village.js): 마을에서 들어온 집이면 vgo = { vid, slot, id, off(주인이 없어 구경 전용), name }
+const vil = makeVil({ store, key });
+const vgo = (() => { try { const v = JSON.parse(sessionStorage.getItem(key('vgo'))); return v && typeof v === 'object' && ROOM_RE.test(v.id || '') ? v : null; } catch (_) { return null; } })();
+let vilOff = false; // 주인이 없는 집을 마지막 사본으로 구경하는 중 (꾸밀 수 없다)
 let leaving = false; // 다른 집으로 가는 중: 그동안은 저장하지 않는다 (지금 방이 엉뚱한 자리에 적히지 않게)
 let cur = store.get(CUR_KEY);
 if (!cur || typeof cur !== 'object' || !ROOM_RE.test(cur.id || '')) cur = null;
@@ -140,6 +145,8 @@ else {
     cur = { id, mine: false, key: m[2] || '', view: false, friends: cur.friends, banned: cur.banned };
     store.set(CUR_KEY, cur);
   }
+  // 마을에서 주인이 없는 집으로 왔다: 열쇠가 있어도 구경 전용으로 (주인 대신 방을 맡지 않는다)
+  if (id && !m && vgo && vgo.off && vgo.id === id && cur && cur.id === id && !cur.mine) { vilOff = true; if (!cur.view) { cur = { ...cur, key: '', view: true }; store.set(CUR_KEY, cur); } }
   if (cur) history.replaceState(null, '', location.pathname + location.search + (cur.view ? '#v=' + cur.id : '#r=' + cur.id + (cur.key ? '-' + cur.key : ''))); // 들어가 있던 방으로
 }
 const slot = () => (cur ? ROOM_KEY + '-' + cur.id : ROOM_KEY);
@@ -168,7 +175,7 @@ let dirty = true;                // 그림자를 다시 그려야 하는지
 let saveK = 0;
 // 기기에 남기는 모양. up = 마당과 2층의 기본 가구를 이미 놓아 본 방이라는 표시
 const forDisk = () => ({ ...serialize(S), up: 1 });
-const saveSoon = () => { clearTimeout(saveK); if ((cur && cur.view) || leaving) return; saveK = setTimeout(() => { if (!leaving) store.set(slot(), forDisk()); }, 300); }; // 구경하는 방은 내 기기에 남기지 않는다
+const saveSoon = () => { clearTimeout(saveK); if ((cur && cur.view) || leaving) return; saveK = setTimeout(() => { if (!leaving) { store.set(slot(), forDisk()); vilSave(); } }, 300); }; // 구경하는 방은 내 기기에 남기지 않는다
 
 // 걸을 수 있는 칸을 다시 계산한다 (트리 + 놓인 가구)
 function rebuildGrid() {
@@ -1017,6 +1024,37 @@ function paintPeople() {
   if (mode === 'duo') measure(false);
 }
 
+/* ───────── 마을 (vil.js · village.html) ───────── */
+// 마을에 든 내 집에 있으면 광장 채널에 "집에 있어요"를 알리고(친구가 광장에서 이 집으로 바로 같이 놀러 온다),
+// 집의 모습을 바꿀 때마다 사본을 보낸다(내가 없을 때 친구가 구경 전용으로 들어온다)
+let vilLink = null;
+const vilMine = () => !!hood.home && (!cur || cur.mine) && !!vil.id && vil.slotOf(hood.home.id) >= 0;
+function vilSave() { if (!vilMine()) return; vil.putOwn(hood.home.id, serialize(S), look.name || ''); if (vilLink) vilLink.pushOwn(); }
+function vilStart() {
+  const b = $('vilBtn'), back = !!vgo && !!cur && vgo.id === cur.id;
+  b.textContent = back ? '🏘️ 마을로' : '🏘️ 마을';
+  b.href = 'village.html' + location.search;
+  b.addEventListener('click', (e) => { e.preventDefault(); goVillage(); });
+  if (!vilMine() || !cur) return; // 혼자 노는 방은 친구가 들어올 수 없어 알리지 않는다 (사본만 남긴다)
+  vilSave();
+  const NET = new URLSearchParams(location.search).get('net') === 'bc' ? 'bc' : 'peer', none = () => {};
+  vilLink = vilSync(vil, {
+    net: NET, vid: vil.id, own: () => vil.putOwn(hood.home.id, serialize(S), look.name || ''),
+    me: () => ({ slot: vil.slotOf(hood.home.id), roomId: hood.home.id, name: look.name || '', look, where: 'home', x: 0, z: 0 }),
+    people: none, roster: none, snap: none, msg: none, up: none,
+  });
+}
+function vilClose() { if (vilLink) { vilLink.close(); vilLink = null; } }
+// 마을 광장으로 간다 (지금 방을 적어 두고, 방 안 사람들에게 나간다고 알린다)
+function goVillage() {
+  if (leaving) return;
+  clearTimeout(saveK);
+  if (!(cur && cur.view) && duo.mode !== 'door' && duo.mode !== 'denied') { store.set(slot(), forDisk()); vilSave(); }
+  leaving = true;
+  duo.bye(); vilClose();
+  setTimeout(() => { location.href = 'village.html' + location.search; }, 220);
+}
+
 /* ───────── 이웃: 이웃집 목록과 친구 목록 ("같이" 판. hood.js) ───────── */
 let hoodOpen = ''; // 펼친 목록: '' | 'hood'(이웃집) | 'fr'(친구 목록)
 // 다른 집으로 간다(주소의 # 뒷부분. '' 이면 혼자 노는 내 방). 가기 전에 지금 방을 적어 두고, 남은 사람들에게 나간다고 알린다
@@ -1025,7 +1063,7 @@ function moveTo(hash) {
   clearTimeout(saveK);
   if (!(cur && cur.view) && duo.mode !== 'door' && duo.mode !== 'denied') store.set(slot(), forDisk());
   leaving = true;
-  duo.bye();
+  duo.bye(); vilClose();
   setTimeout(() => { history.replaceState(null, '', location.pathname + location.search + hash); location.reload(); }, 220); // 나간다는 말이 건너갈 틈을 준다
 }
 const homeHash = () => (hood.home && hood.home.open ? '#r=' + hood.home.id + '-' + hood.home.key : '');
@@ -1125,7 +1163,7 @@ function leaveRoom() {
   else if (duo.mode === 'on') store.set(slot(), forDisk());
   store.del(CUR_KEY);
   leaving = true;
-  duo.leave();
+  duo.leave(); vilClose();
   setTimeout(() => { history.replaceState(null, '', location.pathname + location.search + back); location.reload(); }, 220); // 나간다는 말이 건너갈 틈을 준다
 }
 const DUO_TEXT = {
@@ -2113,6 +2151,11 @@ function frame(now) {
     if ((!saved && !cur) || (saved && !saved.up)) STARTER_UP.forEach(([k, i, j, r], n) => dispatch({ t: 'put', id: 'up' + n, k, i, j, r }, 'load'));
     advent.starter(saved, !!cur); // 어드벤트 달력이 없던 때에 꾸민 방에도 달력을 하나 놓는다
   }
+  if (vilOff) { // 마을에서 온 구경 전용: 주인이 마지막으로 알려 준 모습을 연다 (주인이 오면 duo 가 주인의 방으로 바꾼다)
+    const s = vil.snap(cur.id);
+    if (s) loadRoom(s.state);
+    setTimeout(() => toast(s ? `${vgo.name || '친구'}님이 자리를 비워 구경 전용으로 들어왔어요` : '아직 집 정보를 받아오지 못했어요. 주인이 한 번 접속하면 구경할 수 있어요'), 400);
+  }
 }
 addEventListener('resize', () => measure());
 addEventListener('orientationchange', () => setTimeout(measure, 200));
@@ -2124,6 +2167,7 @@ applyPov();
 addEventListener('hashchange', () => location.reload()); // 다른 방 링크를 열면 새로 시작한다
 paintRole();
 if (cur) duo.start(cur.id, { key: cur.key, want: cur.view ? 'view' : 'edit' }); else paintDuo();
+vilStart();
 view.snap = true; updateView(0);
 requestAnimationFrame(frame);
 const loading = $('loading');
@@ -2160,6 +2204,7 @@ window.__cook = cook.test; // 요리 대결 (cookoff.js)
 window.__lights = Object.assign(lights.test, { toggle: (lv) => lights.toggle(lv), near: () => { const a = lights.near(); return a ? a.label : null; }, lamp: () => [...LAMP] });
 window.__photo = { choose: (id, f) => photos.choose(id, f), reset: (id) => photos.reset(id), get: (h) => photos.get(h), get count() { return photos.count; }, of: (id) => S.pics.get(id) || '', shown: (id) => cinema.picShown(id), tidy: () => photos.tidy() };
 window.__cinema = { convert: () => cinema.convert(), get has() { return cinema.has; }, get theater() { return cinema.theater; }, get beam() { return cinema.beam; }, get fixtures() { return cinema.fixtures; }, get decoShown() { return room.floors[2].deco.every((d) => d.visible); }, artShown: (id) => cinema.artShown(id), get sitting() { return !!(me.rest && me.rest.sit); } };
+window.__vilHouse = { get off() { return vilOff; }, get linked() { return !!vilLink; }, goVillage, get people() { return vilLink ? [...vilLink.people.values()] : []; } };
 window.__hood = {
   get home() { return hood.home; }, get friends() { return hood.friends; }, get hoods() { return hood.hoods; }, get open() { return hoodOpen; }, get autoIn() { return admin.autoIn; },
   setAuto: (id, on) => { const ok = hood.setAuto(id, on !== false); duo.told(); paintHood(); return ok; }, setBan: (id, on) => { const ok = hood.setBan(id, on !== false); paintHood(); return ok; },

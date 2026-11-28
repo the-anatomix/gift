@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>우리 마을 | 놀자방</title>
+<meta name="description" content="친구들의 집 8채가 모인 눈 내리는 크리스마스 마을 광장.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0D1530">
+<style>
+:root{--bg:#0D1530;--ink:#2B1D14;--sub:#8A7868;--line:#EADCC6;--card:#FFFCF5;--choc:#5A3824;--accent:#D9483B}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink);
+  font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
+body{position:fixed;inset:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+button{font:inherit;color:inherit;touch-action:manipulation}
+[hidden]{display:none !important}
+#top{position:absolute;left:0;right:0;top:0;padding:calc(8px + env(safe-area-inset-top)) 12px 0;display:flex;align-items:center;gap:8px;pointer-events:none;z-index:3}
+#top .brand{flex:1;min-width:0;font-weight:800;font-size:15px;color:#FFF4E0;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}
+#top .tag{flex:none;font-size:11px;font-weight:800;background:#2F9E6E;color:#fff;padding:2px 7px;border-radius:999px}
+#top .tag[data-m=off]{background:#8A7868}
+#top .btn{pointer-events:auto;border-radius:999px;background:rgba(255,252,245,.92);color:var(--choc)}
+.row{display:flex;align-items:center;gap:8px}
+.hint{flex:1;min-width:0;font-size:13.5px;font-weight:600;line-height:1.4}
+.hint small{display:block;font-weight:500;color:var(--sub);font-size:12.5px}
+.btn{flex:none;min-height:44px;min-width:44px;padding:0 13px;border-radius:12px;border:1.5px solid var(--line);background:#fff;font-size:13px;font-weight:700;cursor:pointer}
+.btn:active{transform:scale(.96)}
+.btn.main{background:var(--choc);border-color:var(--choc);color:#FFF4E0}
+#bottom{position:absolute;left:0;right:0;bottom:0;padding:0 10px calc(8px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;z-index:3}
+#bottom>*{pointer-events:auto;width:100%;max-width:460px}
+.sheet{background:rgba(255,252,245,.97);border:1.5px solid var(--line);border-radius:18px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:8px}
+.sheet h2{margin:0;font-size:15px;font-weight:900}
+#tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;background:rgba(255,252,245,.97);border:1.5px solid var(--line);border-radius:18px;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#tabs button{min-height:50px;min-width:0;padding:0;border:0;border-radius:14px;background:none;font-size:12px;font-weight:700;color:var(--sub);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+#tabs button b{font-size:19px;font-weight:400;line-height:1.1}
+#tabs button[aria-pressed=true]{background:var(--choc);color:#FFF4E0}
+#act{position:absolute;left:50%;bottom:130px;transform:translateX(-50%);z-index:3;max-width:calc(100vw - 40px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 18px;border-radius:22px;font-size:14px;font-weight:800;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+#act:active{transform:translateX(-50%) scale(.96)}
+.six{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.six .btn{padding:0;font-size:20px;font-weight:400}
+#chatLog{max-height:104px;overflow-y:auto;font-size:13.5px;line-height:1.5;user-select:text;-webkit-user-select:text}
+#chatLog .ln b{color:var(--sub);font-weight:800;margin-right:4px}
+#chatLog .none{color:var(--sub);font-size:12.5px}
+#chatIn,#vilUrl{flex:1;min-width:0;min-height:46px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;font:inherit;font-size:16px;font-weight:600;background:#fff;color:var(--ink);user-select:text;-webkit-user-select:text;outline:none}
+#vilUrl{font-size:13px;min-height:44px}
+.plist{display:flex;flex-direction:column;gap:6px;max-height:min(300px,calc(100dvh - 300px));overflow-y:auto}
+.plist .hs{display:flex;align-items:center;gap:8px;padding-top:6px;border-top:1px solid var(--line)}
+.plist .hs:first-child{padding-top:0;border-top:0}
+.plist .hs .hint{font-size:13px}
+.plist .hs.empty .hint{color:var(--sub)}
+#toast{position:absolute;left:50%;top:calc(64px + env(safe-area-inset-top));transform:translate(-50%,-8px);z-index:6;background:rgba(20,14,28,.9);color:#FFF4E0;font-size:13px;font-weight:600;padding:8px 14px;border-radius:16px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;max-width:92vw;text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#count{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:7;pointer-events:none;white-space:nowrap;font-weight:900;color:#FFF4E0;text-shadow:0 4px 18px rgba(0,0,0,.55);font-size:110px;line-height:1}
+#count:empty{display:none}
+#count.word{font-size:56px;color:#FFE9A8;text-shadow:0 0 18px rgba(255,200,90,.9),0 4px 18px rgba(0,0,0,.5)}
+#flash{position:absolute;inset:0;z-index:8;background:#fff;opacity:0;pointer-events:none}
+#flash.on{animation:flash .55s ease-out}
+@keyframes flash{0%{opacity:.95}100%{opacity:0}}
+.over{position:absolute;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;padding:calc(12px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom));background:rgba(10,12,28,.62)}
+.over .sheet{width:100%;max-width:420px;max-height:100%}
+.over .sheet p{margin:0;font-size:14px;line-height:1.55}
+.over .row .btn{flex:1}
+#photoImg{display:block;max-width:100%;max-height:calc(100dvh - 170px);object-fit:contain;border-radius:4px;margin:0 auto;transform:rotate(-1.2deg);box-shadow:0 4px 14px rgba(0,0,0,.28)}
+#loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);color:#FFF4E0;font-size:14px;font-weight:700;z-index:9;transition:opacity .4s}
+#loading.done{opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="눈 내리는 크리스마스 마을 광장" tabindex="-1"></canvas>
+<div id="top">
+  <div class="brand">🏘️ 우리 마을<span class="tag" id="online" data-m="off">혼자</span></div>
+  <button type="button" class="btn" id="homeBtn">🏠 내 집</button>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="count" role="status" aria-live="assertive"></div>
+<div id="flash" aria-hidden="true"></div>
+<button type="button" class="btn main" id="act" hidden></button>
+<div id="bottom">
+  <div id="chatP" class="sheet" hidden>
+    <div id="chatLog" role="log" aria-live="polite"><div class="none">광장에 있는 모두에게 말이 전해져요.</div></div>
+    <form class="row" id="chatForm">
+      <input id="chatIn" type="text" maxlength="60" autocomplete="off" enterkeyhint="send" placeholder="하고 싶은 말" aria-label="하고 싶은 말">
+      <button type="submit" class="btn main">보내기</button>
+    </form>
+  </div>
+  <div id="emoP" class="sheet" hidden>
+    <div class="six" id="emoList" role="group" aria-label="표정과 행동"></div>
+  </div>
+  <div id="listP" class="sheet" hidden>
+    <h2>마을의 집 <small id="listCount"></small></h2>
+    <div class="plist" id="houseList"></div>
+    <div class="row"><button type="button" class="btn main" id="invite" style="flex:1">🔗 마을 초대 링크 보내기</button></div>
+    <div class="row" id="vilUrlRow" hidden><input id="vilUrl" type="text" readonly aria-label="마을 초대 링크"></div>
+  </div>
+  <nav id="tabs" aria-label="광장">
+    <button type="button" data-m="chat" aria-pressed="false"><b>💬</b>채팅</button>
+    <button type="button" data-m="emo" aria-pressed="false"><b>👋</b>표정</button>
+    <button type="button" data-fx="light"><b>🎄</b>점등식</button>
+    <button type="button" data-fx="fire"><b>🎆</b>불꽃</button>
+    <button type="button" data-fx="photo"><b>📷</b>사진</button>
+    <button type="button" data-m="list" aria-pressed="false"><b>🏘️</b>집들</button>
+  </nav>
+</div>
+<div id="introP" class="over" hidden>
+  <div class="sheet">
+    <h2>아직 들어간 마을이 없어요</h2>
+    <p>마을을 만들고 초대 링크를 보내면 친구들의 집이 최대 8채까지 한 마을로 모여요. 한 번 들어온 마을은 다음부터 "마을" 단추로 바로 와요.</p>
+    <div class="row"><button type="button" class="btn main" id="mkVil">🏘️ 새 마을 만들기</button><button type="button" class="btn" id="introHome">내 집으로</button></div>
+  </div>
+</div>
+<div id="fullP" class="over" hidden>
+  <div class="sheet">
+    <h2>이 마을은 꽉 찼어요</h2>
+    <p>집 8채가 모두 자리를 잡아서 더 들어갈 수 없어요. 다른 마을을 만들거나 친구에게 자리를 비워 달라고 해 주세요.</p>
+    <div class="row"><button type="button" class="btn main" id="fullHome">내 집으로</button><button type="button" class="btn" id="fullNew">새 마을 만들기</button></div>
+  </div>
+</div>
+<div id="photoP" class="over" hidden role="dialog" aria-label="단체 사진">
+  <div class="sheet">
+    <img id="photoImg" alt="광장에서 찍은 단체 사진">
+    <div class="row"><a class="btn main" id="photoSave" download="village.png" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;flex:1">저장</a><button type="button" class="btn" id="photoClose">닫기</button></div>
+  </div>
+</div>
+<div id="loading">마을에 불을 켜는 중…</div>
+<script type="module" src="./village.js"></script>
+</body>
+</html>
