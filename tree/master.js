@@ -12,7 +12,7 @@
 //   소식: { k: 'mk', v: '<받는 사람 id>:<권한 숫자>' } 주기, { k: 'mk', v: '?' } 지금 권한 묻기, { k: 'mk', v: '=<권한 숫자>' } 답.
 // 암호는 코드에 해시(SHA-256)로만 둔다. 사이트 코드는 누구나 볼 수 있고 소식도 흉내 낼 수 있으니 완벽한 보안은 아니고, 모르는 사람이 우연히 켜지 못하게 하는 정도다.
 const NS = (() => { try { const n = new URLSearchParams(location.search).get('ns'); return n ? '.' + n : ''; } catch (_) { return ''; } })(); // 자동 검사는 ?ns= 로 창마다 저장값을 나눈다
-const HASH = '784fab8e1ed8c33f4f76b49522a65591e94c9d7834cd8a4ad625fbc1a87bdb10', SLOT = 'tree.master' + NS, GRANT = 'tree.grant' + NS;
+const HASH = '68a70b3025097bfec32d9476bfe6a80ec6247bf90a31f5516543c71dcbd2deb1', SLOT = 'tree.master' + NS, GRANT = 'tree.grant' + NS;
 export const LOCK = 1, FIRE = 2, SKY = 4, GIFT = 8, SUIT = 16, SLED = 32, CINE = 64, BUILD = 128, ALL = 255;
 const get = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 export function isMaster() { return get(SLOT) === HASH; }
@@ -109,7 +109,7 @@ export function makeMaster(K) {
     const p = window.prompt('암호');
     if (p == null || !p.trim()) return;
     let ok = false;
-    try { ok = (await sha(p.trim())) === HASH; } catch (_) {}
+    try { ok = (await sha(p.trim().normalize('NFC'))) === HASH; } catch (_) {} // 기기마다 한글이 다른 꼴(NFD)로 들어와도 맞게
     if (!ok) { K.toast('맞지 않아요'); return; }
     try { localStorage.setItem(SLOT, HASH); } catch (_) {}
     K.changed(); K.toast('🔑 마스터키를 켰어요. 아래 "마스터" 탭에서 설정해요'); open();
