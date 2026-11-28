@@ -27,22 +27,28 @@ button{font:inherit;color:inherit;touch-action:manipulation}
 .btn{flex:none;min-height:44px;min-width:44px;padding:0 13px;border-radius:12px;border:1.5px solid var(--line);background:#fff;font-size:13px;font-weight:700;cursor:pointer}
 .btn:active{transform:scale(.96)}
 .btn.main{background:var(--choc);border-color:var(--choc);color:#FFF4E0}
+.chip{flex:0 0 auto;min-height:44px;min-width:44px;padding:0 10px;border-radius:12px;border:1.5px solid var(--line);background:#fff;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--choc);border-color:var(--choc);color:#FFF4E0}
+.scroll{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+.scroll::-webkit-scrollbar{display:none}
+.lab{flex:none;width:36px;font-size:12px;font-weight:700;color:var(--sub)}
 #bottom{position:absolute;left:0;right:0;bottom:0;padding:0 10px calc(8px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;z-index:3}
 #bottom>*{pointer-events:auto;width:100%;max-width:460px}
-.sheet{background:rgba(255,252,245,.97);border:1.5px solid var(--line);border-radius:18px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:8px}
-.sheet h2{margin:0;font-size:15px;font-weight:900}
-#tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;background:rgba(255,252,245,.97);border:1.5px solid var(--line);border-radius:18px;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
-#tabs button{min-height:50px;min-width:0;padding:0;border:0;border-radius:14px;background:none;font-size:12px;font-weight:700;color:var(--sub);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
-#tabs button b{font-size:19px;font-weight:400;line-height:1.1}
+.sheet{background:rgba(255,252,245,.97);border:1.5px solid var(--line);border-radius:18px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:8px;max-height:calc(100dvh - 150px);overflow-y:auto}
+.sheet h2{margin:0;font-size:15px;font-weight:900;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.sheet h2 small{font-size:12px;font-weight:600;color:var(--sub)}
+#tabs{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;background:rgba(255,252,245,.97);border:1.5px solid var(--line);border-radius:18px;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#tabs button{min-height:50px;min-width:44px;padding:0;border:0;border-radius:14px;background:none;font-size:11px;font-weight:700;color:var(--sub);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+#tabs button b{font-size:18px;font-weight:400;line-height:1.1}
 #tabs button[aria-pressed=true]{background:var(--choc);color:#FFF4E0}
 #act{position:absolute;left:50%;bottom:130px;transform:translateX(-50%);z-index:3;max-width:calc(100vw - 40px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 18px;border-radius:22px;font-size:14px;font-weight:800;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 #act:active{transform:translateX(-50%) scale(.96)}
 .six{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
 .six .btn{padding:0;font-size:20px;font-weight:400}
-#chatLog{max-height:104px;overflow-y:auto;font-size:13.5px;line-height:1.5;user-select:text;-webkit-user-select:text}
-#chatLog .ln b{color:var(--sub);font-weight:800;margin-right:4px}
-#chatLog .none{color:var(--sub);font-size:12.5px}
-#chatIn,#vilUrl{flex:1;min-width:0;min-height:46px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;font:inherit;font-size:16px;font-weight:600;background:#fff;color:var(--ink);user-select:text;-webkit-user-select:text;outline:none}
+#chatLog,#wishLog{max-height:104px;overflow-y:auto;font-size:13px;line-height:1.5;user-select:text;-webkit-user-select:text}
+#chatLog .ln b,#wishLog .ln b{color:var(--sub);font-weight:800;margin-right:4px}
+#chatLog .none,#wishLog .none{color:var(--sub);font-size:12.5px}
+#chatIn,#wishIn,#vilUrl{flex:1;min-width:0;min-height:46px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;font:inherit;font-size:16px;font-weight:600;background:#fff;color:var(--ink);user-select:text;-webkit-user-select:text;outline:none}
 #vilUrl{font-size:13px;min-height:44px}
 .plist{display:flex;flex-direction:column;gap:6px;max-height:min(300px,calc(100dvh - 300px));overflow-y:auto}
 .plist .hs{display:flex;align-items:center;gap:8px;padding-top:6px;border-top:1px solid var(--line)}
@@ -54,6 +60,9 @@ button{font:inherit;color:inherit;touch-action:manipulation}
 #count{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:7;pointer-events:none;white-space:nowrap;font-weight:900;color:#FFF4E0;text-shadow:0 4px 18px rgba(0,0,0,.55);font-size:110px;line-height:1}
 #count:empty{display:none}
 #count.word{font-size:56px;color:#FFE9A8;text-shadow:0 0 18px rgba(255,200,90,.9),0 4px 18px rgba(0,0,0,.5)}
+#party{position:absolute;inset:0;z-index:6;pointer-events:none;overflow:hidden}
+#party .snow{position:absolute;top:-24px;font-style:normal;animation:pfall linear forwards}
+@keyframes pfall{0%{transform:translateY(0) rotate(0deg)}100%{transform:translateY(105vh) rotate(240deg)}}
 #flash{position:absolute;inset:0;z-index:8;background:#fff;opacity:0;pointer-events:none}
 #flash.on{animation:flash .55s ease-out}
 @keyframes flash{0%{opacity:.95}100%{opacity:0}}
@@ -74,6 +83,7 @@ button{font:inherit;color:inherit;touch-action:manipulation}
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="count" role="status" aria-live="assertive"></div>
+<div id="party" aria-hidden="true"></div>
 <div id="flash" aria-hidden="true"></div>
 <button type="button" class="btn main" id="act" hidden></button>
 <div id="bottom">
@@ -86,6 +96,27 @@ button{font:inherit;color:inherit;touch-action:manipulation}
   </div>
   <div id="emoP" class="sheet" hidden>
     <div class="six" id="emoList" role="group" aria-label="표정과 행동"></div>
+    <div class="row">
+      <button type="button" class="btn main" id="snowBtn" style="flex:1">❄️ 눈덩이 던지기</button>
+      <button type="button" class="btn" id="santaBtn" style="flex:1">🎅 산타 썰매 부르기</button>
+    </div>
+  </div>
+  <div id="treeP" class="sheet" hidden>
+    <h2>🎄 광장 트리 꾸미기 <small id="ornCount">0/60</small></h2>
+    <div class="hint" id="treeHint">장식을 고르고 가운데 큰 트리를 눌러 달아요</div>
+    <div class="row"><span class="lab">장식</span><div class="scroll" id="ornList" role="group" aria-label="장식 고르기"></div></div>
+    <div class="row"><span class="lab">전구</span><div class="scroll" id="lightList" role="group" aria-label="전구 스타일"></div></div>
+    <div class="row"><span class="lab">별</span><div class="scroll" id="starList" role="group" aria-label="꼭대기 별"></div></div>
+    <div class="row">
+      <button type="button" class="btn" id="auroraBtn" style="flex:1">🌌 오로라 켜기</button>
+      <button type="button" class="btn" id="ornUndo" style="flex:1">↩️ 되돌리기</button>
+      <button type="button" class="btn" id="ornClear" style="flex:1">🧹 비우기</button>
+    </div>
+    <div id="wishLog" role="log" aria-live="polite"><div class="none">트리에 소원 쪽지를 달아 보세요 ✨</div></div>
+    <form class="row" id="wishForm">
+      <input id="wishIn" type="text" maxlength="40" autocomplete="off" enterkeyhint="send" placeholder="트리에 달 소원 적기" aria-label="소원 적기">
+      <button type="submit" class="btn main">소원 달기</button>
+    </form>
   </div>
   <div id="listP" class="sheet" hidden>
     <h2>마을의 집 <small id="listCount"></small></h2>
@@ -95,7 +126,8 @@ button{font:inherit;color:inherit;touch-action:manipulation}
   </div>
   <nav id="tabs" aria-label="광장">
     <button type="button" data-m="chat" aria-pressed="false"><b>💬</b>채팅</button>
-    <button type="button" data-m="emo" aria-pressed="false"><b>👋</b>표정</button>
+    <button type="button" data-m="emo" aria-pressed="false"><b>👋</b>놀이</button>
+    <button type="button" data-m="tree" aria-pressed="false"><b>✨</b>꾸미기</button>
     <button type="button" data-fx="light"><b>🎄</b>점등식</button>
     <button type="button" data-fx="fire"><b>🎆</b>불꽃</button>
     <button type="button" data-fx="photo"><b>📷</b>사진</button>
