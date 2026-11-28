@@ -1262,7 +1262,8 @@ const play = makePlay({
     const lv = levelOfCell(it.i);
     return [...S.items.values()].some((x) => x.k === 'screen' && levelOfCell(x.i) === lv);
   },
-  shareTv: (stream) => media.setTv(stream),
+  shareTv: (stream, opt) => media.setTv(stream, opt), // opt = 보내는 화질 { maxBitrate, maxFramerate, scale } (play.js)
+  aniso: () => renderer.capabilities.getMaxAnisotropy(), // TV·스크린을 비스듬히 볼 때 (play.js)
   cake: (id) => S.cakes.get(id) || newCake(),
   // 케이크가 지금 놓인 곳: g = 작업대나 탁자, top = 그 가구에서 잰 케이크 윗면 높이
   cakeSpot(id) {

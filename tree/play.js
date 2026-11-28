@@ -133,13 +133,50 @@ export function makePlay(K) {
   };
 
   /* ───────── TV ───────── */
-  // 화면은 작은 그림판에 그려서 입힌다. 동영상이 있으면 동영상을, 없으면 눈 내리는 밤을 그린다.
+  // 동영상이 나오는 동안에는 동영상을 그대로(원래 해상도·프레임) 화면에 입힌다(VideoTexture).
+  // 동영상이 없을 때만 작은 그림판에 눈 내리는 밤을 그려서 입힌다. 그림판에는 동영상도 가끔 작게 그려 둔다(검사의 pixel 이 읽는다).
   const scr = document.createElement('canvas');
   scr.width = 480; scr.height = 270;
   const sc = scr.getContext('2d');
-  const tex = new THREE.CanvasTexture(scr);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  // 비스듬히 봐도(영화관 옆자리) 뭉개지지 않게: sRGB, 선형 거르기, 비등방성 거르기(렌더러가 되는 만큼, 4~8)
+  const ANISO = Math.max(4, Math.min(8, K.aniso ? K.aniso() : 4));
+  const crisp = (t) => { t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.anisotropy = ANISO; return t; };
+  const tex = crisp(new THREE.CanvasTexture(scr));
   TV_MAT.map = tex; TV_MAT.needsUpdate = true;
+  // 화면(16:9)과 비율이 다른 동영상은 찌그러뜨리지 않고 남는 곳을 검게 둔다(레터박스): 0~1 밖의 무늬 좌표는 검게 칠한다
+  TV_MAT.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_MAP\n  diffuseColor.rgb *= step(0.0, vMapUv.x) * step(vMapUv.x, 1.0) * step(0.0, vMapUv.y) * step(vMapUv.y, 1.0);\n#endif'); };
+  TV_MAT.customProgramCacheKey = () => 'tv-letterbox';
+  const SCR_AR = TV.w / TV.h; // TV 와 영화관 스크린은 둘 다 16:9
+  let vtex = null, vsrc = null, vkey = '';
+  // 화면에 무엇을 입힐지 정한다: src = 동영상(내 것이나 친구 것) | null(눈 내리는 밤)
+  function useMap(src) {
+    if (src !== vsrc) {
+      if (vtex) { vtex.dispose(); vtex = null; }
+      vsrc = src; vkey = '';
+      if (src) vtex = crisp(new THREE.VideoTexture(src));
+      TV_MAT.map = vtex || tex; TV_MAT.needsUpdate = true;
+    }
+    if (vtex && src.videoWidth) { // 비율에 맞춰 무늬 좌표를 늘린다 (넓은 영상은 위아래, 좁은 영상은 양옆이 검게)
+      const k = src.videoWidth + 'x' + src.videoHeight;
+      if (k !== vkey) {
+        vkey = k;
+        const ar = src.videoWidth / src.videoHeight, rx = ar < SCR_AR ? SCR_AR / ar : 1, ry = ar > SCR_AR ? ar / SCR_AR : 1;
+        vtex.repeat.set(rx, ry); vtex.offset.set((1 - rx) / 2, (1 - ry) / 2);
+      }
+    }
+  }
+  // 친구에게 보내는 화질: hd = 1280×720 · 30fps · 2Mbps (기본), sd = 854×480 · 20fps · 900kbps (사람이 많거나 느린 기기)
+  const QUALITY = { hd: { w: 1280, h: 720, fps: 30, bps: 2000000, name: '고화질' }, sd: { w: 854, h: 480, fps: 20, bps: 900000, name: '보통' } };
+  const QKEY = K.key('tvq');
+  let quality = (() => { try { return JSON.parse(localStorage.getItem(QKEY)) === 'sd' ? 'sd' : 'hd'; } catch (_) { return 'hd'; } })();
+  function setQuality(q) {
+    quality = q === 'sd' ? 'sd' : 'hd';
+    try { localStorage.setItem(QKEY, JSON.stringify(quality)); } catch (_) { /* 기억하지 못해도 된다 */ }
+    if (sharing) { sharing = false; K.shareTv(null); share(); } // 보내는 중이면 새 화질로 다시 보낸다
+    if (cur && cur.kind === 'tv') tv.paint(cur);
+  }
+  // 동영상을 직접 보낼 수 없는 브라우저(사파리 등)는 화질 크기의 그림판에 그려서 보낸다
+  let sendC = null, oc = null, sendT = 0;
   const flakes = Array.from({ length: 46 }, (_, k) => ({ x: (k * 97) % 480, y: (k * 53) % 270, r: 1 + (k % 3), s: 14 + (k % 5) * 7 }));
   let video = null, url = null, sound = false, wantPlay = false, tvT = 0;
   let rv = null, rvFrom = null;      // 친구가 보내 주는 TV 영상과 보내는 사람
@@ -157,17 +194,35 @@ export function makePlay(K) {
   // 내 동영상을 방 사람들에게 보낸다: TV 그림판을 영상으로, 동영상의 소리를 붙여서
   let sharing = false;
   function share() {
-    if (!video || !K.canShare()) { if (sharing) { sharing = false; K.shareTv(null); } return; }
+    if (!video || !K.canShare()) { if (sharing) { sharing = false; K.shareTv(null); } sendC = null; return; }
     if (sharing || !hasVideo()) return;
+    const Q = QUALITY[quality];
+    // 보내는 쪽에서 화질을 맞추는 값: 최대 비트레이트·프레임, 화질 크기보다 큰 영상은 이만큼 줄여 보낸다
+    const opt = { maxBitrate: Q.bps, maxFramerate: Q.fps, scale: Math.max(1, video.videoHeight / Q.h, video.videoWidth / Q.w) };
     try {
-      const st = scr.captureStream(15);
-      try { const vs = video.captureStream ? video.captureStream() : video.mozCaptureStream ? video.mozCaptureStream() : null; const at = vs && vs.getAudioTracks()[0]; if (at) st.addTrack(at); } catch (_) { /* 소리를 못 붙이면 화면만 보낸다 */ }
+      let st = null;
+      // 크롬·엣지: 동영상을 그대로 보낸다(다시 그리지 않아 선명하고 가볍다. 소리도 같이)
+      if (typeof video.captureStream === 'function') { try { st = video.captureStream(); if (!st.getVideoTracks().length) st = null; } catch (_) { st = null; } }
+      if (!st) { // 그 밖의 브라우저: 화질 크기의 그림판에 그려서 보낸다
+        sendC = document.createElement('canvas'); sendC.width = Q.w; sendC.height = Q.h; oc = sendC.getContext('2d'); sendT = 1;
+        drawOut();
+        st = sendC.captureStream(Q.fps); opt.scale = 1;
+        try { const vs = video.mozCaptureStream ? video.mozCaptureStream() : null; const at = vs && vs.getAudioTracks()[0]; if (at) st.addTrack(at); } catch (_) { /* 소리를 못 붙이면 화면만 보낸다 */ }
+      } else sendC = null;
       sharing = true;
-      K.shareTv(st);
-    } catch (_) { sharing = false; }
+      K.shareTv(st, opt);
+    } catch (_) { sharing = false; sendC = null; }
+  }
+  // 보내는 그림판에 지금 동영상 장면을 비율대로 그린다
+  function drawOut() {
+    if (!sendC || !hasVideo()) return;
+    const W = sendC.width, H = sendC.height, s = Math.min(W / video.videoWidth, H / video.videoHeight), w = video.videoWidth * s, h = video.videoHeight * s;
+    oc.fillStyle = '#000'; oc.fillRect(0, 0, W, H);
+    try { oc.drawImage(video, (W - w) / 2, (H - h) / 2, w, h); } catch (_) { /* 아직 그릴 수 없으면 건너뛴다 */ }
   }
   function drawScreen(dt) {
     const src = hasVideo() ? video : hasRemote() ? rv : null; // 내 동영상이 먼저, 없으면 친구가 보내 주는 것
+    useMap(src);
     if (src) {
       const s = Math.min(480 / src.videoWidth, 270 / src.videoHeight), w = src.videoWidth * s, h = src.videoHeight * s;
       sc.fillStyle = '#000'; sc.fillRect(0, 0, 480, 270);
@@ -182,7 +237,7 @@ export function makePlay(K) {
       sc.fillStyle = '#FFFFFF';
       for (const f of flakes) { f.y += f.s * dt; f.x += Math.sin((f.y + f.s) * 0.05) * 8 * dt; if (f.y > 274) f.y = -4; sc.beginPath(); sc.arc(f.x, f.y, f.r, 0, 7); sc.fill(); }
     }
-    tex.needsUpdate = true;
+    if (!src) tex.needsUpdate = true; // 동영상이 나오는 동안 그림판은 화면에 올리지 않는다
   }
   // 넣은 동영상은 이 기기에 기억해 둔다 (다음에 열어도 계속 나오게)
   const DB = 'nolja-tree', FILE = K.key('tv');
@@ -246,6 +301,7 @@ export function makePlay(K) {
         [{ label: on ? '다른 동영상' : '동영상 넣기', main: true, id: 'playGo', fn: () => file.click() },
           ...(on || far ? [{ label: sound ? '🔊 소리 끄기' : '🔇 소리 켜기', id: 'playSound', fn: () => { sound = !sound; applySound(); tryPlay(); if (rv) rv.play().catch(() => {}); tv.paint(c); } }] : []),
           ...(on ? [{ label: '빼기', id: 'playDrop', fn: () => clearVideo() }] : []),
+          { label: `화질: ${QUALITY[quality].name}`, id: 'playQ', fn: () => setQuality(quality === 'hd' ? 'sd' : 'hd') },
           { label: '그만 보기', id: 'playQuit', fn: () => K.close() }]);
     },
     tick() {}, tap() {},
@@ -611,7 +667,8 @@ export function makePlay(K) {
         const s = !!(K.seated && K.seated()), key = s + ':' + sfxHear();
         if (key !== hearKey) { hearKey = key; seated = s; applySound(); if (s) { tryPlay(); if (rv) rv.play().catch(() => { wantPlay = true; }); } }
       }
-      if (K.hasKind('tv')) { tvT += dt; if (tvT > 0.06) { drawScreen(tvT); tvT = 0; } }
+      if (K.hasKind('tv')) { tvT += dt; if (tvT > (vtex ? 0.25 : 0.06)) { drawScreen(tvT); tvT = 0; } } // 동영상은 VideoTexture 가 스스로 새로 그린다
+      if (sendC && sharing) { sendT += dt; if (sendT >= 1 / QUALITY[quality].fps) { sendT = 0; drawOut(); } } // 보내는 그림판 (화질의 프레임마다)
     },
     tap(px, py) { if (cur) KINDS[cur.kind].tap(cur, px, py); },
     // 놀이 중에 손가락·마우스가 움직였다 (다트 겨냥)
@@ -661,7 +718,10 @@ export function makePlay(K) {
       dartScore, get aim() { return cur && cur.kind === 'dart' ? { want: [cur.ax, cur.ay], now: dart.at(cur) } : null; },
       setHeat(h) { if (cur && (cur.kind === 'fire' || cur.kind === 'bake')) { cur.heat = h; KINDS[cur.kind].color(cur); } },
       setVideo, clearVideo, setSong, verdict: toast2,
-      pixel(x, y) { const d = sc.getImageData(x, y, 1, 1).data; return [d[0], d[1], d[2]]; },
+      pixel(x, y) { if (vsrc) drawScreen(0); const d = sc.getImageData(x, y, 1, 1).data; return [d[0], d[1], d[2]]; },
+      // TV 화면에 입힌 것과 보내는 화질 (tvhd.test.js)
+      get screen() { const m = TV_MAT.map; return m ? { video: !!m.isVideoTexture, w: m.isVideoTexture ? m.image.videoWidth : m.image.width, h: m.isVideoTexture ? m.image.videoHeight : m.image.height, aniso: m.anisotropy, min: m.minFilter === THREE.LinearFilter, mag: m.magFilter === THREE.LinearFilter, srgb: m.colorSpace === THREE.SRGBColorSpace, repeat: [m.repeat.x, m.repeat.y] } : null; },
+      get quality() { return quality; }, setQuality, preset: (q) => ({ ...QUALITY[q || quality] }), get sending() { return sharing ? (sendC ? 'canvas' : 'video') : ''; },
     },
   };
 }

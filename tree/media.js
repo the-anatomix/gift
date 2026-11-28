@@ -5,7 +5,7 @@
 // K = { peer() 내 PeerJS, targets() [{ id, pj }] 방에 있는 다른 사람들, whoIs(pj) 그 PeerJS 이름이 방의 누구인지,
 //       voice(id, on) 누구의 목소리가 들리기 시작함/끊김, tv(stream, id) 누가 TV 영상을 보내기 시작함/끊음, toast(글) }
 export function makeMedia(K) {
-  let mic = null, tv = null;                           // 내 마이크, 내가 보내는 TV 영상
+  let mic = null, tv = null, tvOpt = null;             // 내 마이크, 내가 보내는 TV 영상과 그 화질 { maxBitrate, maxFramerate, scale }
   const out = { voice: new Map(), tv: new Map() };     // 내가 건 것: PeerJS 이름 → call
   const inn = new Map();                               // 받은 것: 'voice:이름' | 'tv:이름' → { call, kind, from, audio, stream }
   const muted = new Set();                             // 내 쪽에서 소리를 끈 사람
@@ -58,9 +58,29 @@ export function makeMedia(K) {
       try { c = p.call(pj, stream, { metadata: { kind } }); } catch (_) { c = null; }
       if (!c) continue;
       out[kind].set(pj, c);
+      if (kind === 'tv' && tvOpt) tune(c, tvOpt);
       const end = () => { if (out[kind].get(pj) === c) out[kind].delete(pj); };
       c.on('close', end); c.on('error', end);
     }
+  }
+  // TV 영상의 화질을 맞춘다: 영상을 보내는 쪽(sender)에 최대 비트레이트·프레임·줄이는 배율, 망이 느릴 때는 프레임을 지키게.
+  // 연결이 맺어져야 인코딩 설정이 생겨서 몇 번 나눠 해 본다. 안 되는 브라우저는 그냥 넘어간다
+  function tune(call, o) {
+    const go = () => {
+      const pc = call.peerConnection;
+      if (!pc || !pc.getSenders) return;
+      for (const s of pc.getSenders()) {
+        if (!s.track || s.track.kind !== 'video' || !s.getParameters || !s.setParameters) continue;
+        try {
+          const p = s.getParameters();
+          if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+          for (const e of p.encodings) { e.maxBitrate = o.maxBitrate; if (o.maxFramerate) e.maxFramerate = o.maxFramerate; if (o.scale > 1) e.scaleResolutionDownBy = o.scale; }
+          try { p.degradationPreference = 'maintain-framerate'; } catch (_) { /* 모르는 브라우저 */ }
+          const r = s.setParameters(p); if (r && r.catch) r.catch(() => {});
+        } catch (_) { /* 이 브라우저에서는 못 바꾼다 */ }
+      }
+    };
+    for (const ms of [0, 600, 1800, 4500]) setTimeout(() => { if (out.tv.get(call.peer) === call) go(); }, ms);
   }
   // 화면을 처음 누를 때: 막혀 있던 소리를 튼다
   addEventListener('pointerdown', () => { if (!wantPlay) return; wantPlay = false; for (const r of inn.values()) if (r.audio) r.audio.play().catch(() => {}); }, true);
@@ -86,7 +106,7 @@ export function makeMedia(K) {
       return true;
     },
     // 내가 넣은 TV 영상을 모두에게 보낸다 (null 이면 그만 보낸다)
-    setTv(stream) { tv = stream || null; callAll('tv', null); if (tv) { bind(); callAll('tv', tv); } },
+    setTv(stream, opt) { tv = stream || null; tvOpt = tv ? opt || null : null; callAll('tv', null); if (tv) { bind(); callAll('tv', tv); } },
     // 다른 사람의 목소리를 내 쪽에서만 끄거나 켠다
     mute(id, on) { if (on) muted.add(id); else muted.delete(id); const r = inn.get('voice:' + id); if (r && r.audio) r.audio.muted = on; },
     // 방에 있는 사람이 바뀌었을 때: 새로 온 사람에게 걸고, 나간 사람 것은 정리한다
