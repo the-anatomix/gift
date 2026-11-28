@@ -1,10 +1,11 @@
 // 놀자방 · 우리 마을 광장
 // 친구들의 집 8채가 눈 덮인 광장 둘레에 모여 있다. 가운데에는 다 같이 꾸미는 큰 크리스마스 트리(장식·전구·별·소원 쪽지), 둘레에는 가로등과 전구 줄.
 // 광장 놀이: 표정·채팅·눈싸움·오로라 밤하늘·산타 썰매·화려한 점등식(암전→순차 점등·황금 글로우·캐럴→다단 폭죽 자동 발사)·단체 사진.
+// 집에서 가져온 것: 👁 1인칭으로 보기(조이스틱), ⛄ 눈사람 세우기(광장에 남는다), 🎁 선물 찾기(광장 곳곳의 선물을 같이 줍기).
 import { THREE } from './kit.js';
 import { makeAvatar, cleanLook, DEFAULT_LOOK, ACTS } from './avatar.js';
 import { makeHood } from './hood.js';
-import { makeVil, vilSync, VIL_MAX, PTREE_MAX, WISH_MAX, rnd } from './vil.js';
+import { makeVil, vilSync, VIL_MAX, PTREE_MAX, WISH_MAX, SNOWMAN_MAX, rnd } from './vil.js';
 
 const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -272,6 +273,7 @@ function renderPlazaTree() {
       }
     }
   }
+  renderSnowmen();
   paintTreeUI();
 }
 
@@ -376,21 +378,25 @@ const pos = { x: 2.3, z: 5.6, tx: null, tz: null, enter: -1 };
 if (back && Number.isInteger(back.slot) && back.slot >= 0 && back.slot < VIL_MAX) { [pos.x, pos.z] = doorOf(back.slot); me.turnTo(-pos.x, -pos.z); }
 me.root.position.set(pos.x, 0, pos.z); me.root.rotation.y = me.face;
 const others = new Map();
+let menNow = []; // 광장에 서 있는 눈사람 (vil.tree.men 의 사본, renderSnowmen 이 채운다)
 const free = (x, z) => {
   const r = Math.hypot(x, z);
   if (r < TREE_R + 0.5 || r > R_EDGE) return false;
   for (let i = 0; i < VIL_MAX; i++) { const [hx, hz] = posOf(i); if (Math.hypot(x - hx, z - hz) < 2.25) return false; }
+  // 눈사람은 지나갈 수 없다. 이미 너무 가까이 서 있으면(바로 앞에 누가 세웠을 때) 멀어지는 쪽으로는 걸을 수 있다
+  for (const m of menNow) { const d = Math.hypot(x - m.x, z - m.z); if (d < 0.6 && d < Math.hypot(pos.x - m.x, pos.z - m.z)) return false; }
   return true;
 };
 function syncPeople() {
   if (!sync) return;
   const seen = new Set();
+  let added = false;
   for (const [id, p] of sync.people) {
     if (!p || p.where !== 'plaza') continue;
     seen.add(id);
     let o = others.get(id);
     const lk = cleanLook(p.look || DEFAULT_LOOK), x = Number.isFinite(p.x) ? p.x : 0, z = Number.isFinite(p.z) ? p.z : 6;
-    if (!o) { o = { A: makeAvatar(lk), x, z, tx: x, tz: z, tag: null, bub: null, bubT: 0, emo: null, emoT: 0, name: '' }; o.A.root.position.set(x, 0, z); scene.add(o.A.root); others.set(id, o); }
+    if (!o) { added = true; o ={ A: makeAvatar(lk), x, z, tx: x, tz: z, tag: null, bub: null, bubT: 0, emo: null, emoT: 0, name: '' }; o.A.root.position.set(x, 0, z); scene.add(o.A.root); others.set(id, o); }
     else if (JSON.stringify(o.A.look) !== JSON.stringify(lk)) o.A.setLook(lk);
     const name = clean(p.name, 12) || '친구';
     if (name !== o.name) { o.name = name; dropLabel(o.tag); o.tag = label(name, { h: 0.34, bg: 'rgba(20,14,28,.72)', fg: '#FFF4E0' }); o.tag.position.set(0, 1.75, 0); o.A.root.add(o.tag); }
@@ -400,6 +406,7 @@ function syncPeople() {
   $('online').textContent = n > 1 ? `광장 ${n}명` : '혼자';
   $('online').dataset.m = n > 1 ? 'on' : 'off';
   paintHouses();
+  if (added && hunt && hunt.lead) sendHunt(); // 선물 찾기 중에 온 사람에게도 판을 알려 준다
 }
 const meO = { A: me, name: myName || '나', bub: null, bubT: 0, emo: null, emoT: 0 };
 const whoOf = (id) => (id === 'me' ? meO : others.get(id));
@@ -411,6 +418,49 @@ function emote(id, a) {
   const o = whoOf(id), act = ACTS.find((x) => x.id === a); if (!o || !act) return;
   o.A.act(a);
   dropLabel(o.emo); o.emo = label(act.icon, { h: 0.6, bg: 'rgba(0,0,0,0)' }); o.emo.position.set(0.55, 1.9, 0); o.A.root.add(o.emo); o.emoT = act.sec;
+}
+
+/* ───────── 1인칭으로 보기 (집의 👁 1인칭을 광장에) ───────── */
+// 위의 👁 단추로 켜고 끈다(이 기기에 기억, key('vpov')). 1인칭에서는 내 눈높이에서 보고, 화면을 끌어서 둘러본다. 내 아바타는 내 화면에서만 숨는다.
+// 걷기: 왼쪽 아래 조이스틱(보는 쪽 기준), 키보드 W·S·↑·↓ 앞뒤, A·D 옆걸음, ←·→ 고개 돌리기. 바닥·집·트리를 누르는 것은 그대로 된다.
+// fy = 보는 쪽(바닥에서 (sin fy, cos fy) 쪽, 아바타의 face 와 같은 뜻), fpitch = 위아래(위가 +)
+const eye = new THREE.PerspectiveCamera(70, 1, 0.05, 140);
+const EYE_H = 1.18;
+let fp = store.get(key('vpov')) === 'fp';
+let fy = Math.atan2(-pos.x, -pos.z), fpitch = 0.05;
+const joy = { x: 0, y: 0 }; // 조이스틱 (-1 ~ 1)
+const cam = () => (fp ? eye : camera);
+function applyPov() {
+  me.root.visible = !fp;
+  document.body.classList.toggle('fp', fp);
+  $('pov').setAttribute('aria-pressed', String(fp));
+  $('pov').setAttribute('aria-label', fp ? '내려다보기' : '1인칭으로 보기');
+  $('stick').hidden = !fp || !!panel;
+  if ($('stick').hidden) { joy.x = joy.y = 0; $('stick').firstElementChild.style.transform = ''; }
+}
+function setPov(on) {
+  fp = !!on;
+  store.set(key('vpov'), fp ? 'fp' : 'top');
+  if (fp) { fy = Math.atan2(-pos.x, -pos.z); fpitch = 0.05; } // 처음에는 광장 트리 쪽을 본다
+  applyPov();
+  toast(fp ? '👁 1인칭으로 보는 중. 화면을 끌어서 둘러봐요' : '내려다보는 중');
+  return fp;
+}
+$('pov').addEventListener('click', () => setPov(!fp));
+{
+  const st = $('stick'), knob = st.firstElementChild;
+  let id = null;
+  const move = (e) => {
+    const r = st.getBoundingClientRect(), R = r.width / 2;
+    let x = (e.clientX - r.left - R) / (R * 0.7), y = (e.clientY - r.top - R) / (R * 0.7);
+    const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+    joy.x = x; joy.y = y;
+    knob.style.transform = `translate(${x * R * 0.55}px, ${y * R * 0.55}px)`;
+  };
+  const end = (e) => { if (e.pointerId !== id) return; id = null; joy.x = joy.y = 0; knob.style.transform = ''; };
+  st.addEventListener('pointerdown', (e) => { id = e.pointerId; try { st.setPointerCapture(id); } catch (_) { /* 무시 */ } move(e); e.preventDefault(); });
+  st.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
+  st.addEventListener('pointerup', end); st.addEventListener('pointercancel', end);
 }
 
 /* ───────── 연결 ───────── */
@@ -460,6 +510,8 @@ function onMsg(m, from) {
   else if (m.t === 'emo') emote(from, m.a);
   else if (m.t === 'snow' && Number.isFinite(m.x) && Number.isFinite(m.z) && Number.isFinite(m.dx) && Number.isFinite(m.dz)) spawnSnowball(m.x, m.z, m.dx, m.dz, from);
   else if (m.t === 'fx' && FX[m.k]) FX[m.k](false);
+  else if (m.t === 'hunt') gotHunt(m, from);
+  else if (m.t === 'grab') gotGrab(m, from);
 }
 let posT = 0, lastSent = '';
 function sendPos(force) { if (!sync) return; const k = `${pos.x.toFixed(2)},${pos.z.toFixed(2)}`; if (!force && k === lastSent) return; lastSent = k; sync.send({ t: 'pos', x: Math.round(pos.x * 100) / 100, z: Math.round(pos.z * 100) / 100 }); }
@@ -609,7 +661,7 @@ function throwSnowball() {
   const now = performance.now();
   if (!member || now - lastSnowAt < 450) return false;
   lastSnowAt = now;
-  const a = me.face || 0, dx = Math.sin(a), dz = Math.cos(a);
+  const a = fp ? fy : me.face || 0, dx = Math.sin(a), dz = Math.cos(a); // 1인칭이면 보는 쪽으로
   spawnSnowball(pos.x + dx * 0.4, pos.z + dz * 0.4, dx, dz, 'me');
   if (sync) sync.send({ t: 'snow', x: Math.round((pos.x + dx * 0.4) * 100) / 100, z: Math.round((pos.z + dz * 0.4) * 100) / 100, dx: Math.round(dx * 100) / 100, dz: Math.round(dz * 100) / 100 });
   return true;
@@ -643,6 +695,215 @@ function flySanta(mine) {
 }
 $('santaBtn').addEventListener('click', () => { if (FX.santa(true) && sync) sync.send({ t: 'fx', k: 'santa' }); });
 
+/* ───────── 눈사람 세우기 (집 마당의 눈사람을 광장에) ───────── */
+// 놀이 판의 "⛄ 눈사람 세우기" → 내 앞(1인칭이면 보는 쪽) 1.3m 에 2단이나 3단 눈사람이 쑥 자라나 나를 바라본다.
+// 광장 트리 상태(vil.tree.men)라서 저장되고, 늦게 온 사람에게도 보인다. SNOWMAN_MAX 개를 넘으면 가장 오래된 눈사람부터 녹는다.
+// 목도리 색은 눈사람마다 다르다(id 로 정한다). 눈사람이 선 자리는 지나갈 수 없다(free).
+const SCARF = [0xD9483B, 0x2F9E6E, 0x3B6FD9, 0xE0A126, 0x9B59B6, 0xE85D9A];
+const manMat = { snow: new THREE.MeshLambertMaterial({ color: 0xF6F9FF, emissive: 0x2C3A56 }), coal: lam(0x1E1E24), carrot: lam(0xF08A24), stick: lam(0x6B4428), hat: lam(0x24202A), band: lam(0xC8332B) };
+const scarfMats = SCARF.map((c) => lam(c));
+const manGeo = {
+  ball: new THREE.SphereGeometry(1, 18, 14), dot: new THREE.SphereGeometry(1, 6, 5), nose: new THREE.ConeGeometry(0.045, 0.22, 8),
+  arm: new THREE.CylinderGeometry(0.022, 0.03, 0.62, 5), brim: new THREE.CylinderGeometry(0.26, 0.26, 0.035, 14),
+  crown: new THREE.CylinderGeometry(0.16, 0.17, 0.26, 14), band: new THREE.CylinderGeometry(0.173, 0.173, 0.06, 14), scarf: new THREE.TorusGeometry(1, 0.3, 6, 18),
+};
+const menGroup = new THREE.Group(); scene.add(menGroup);
+const menObj = new Map(); // id → { g, grow }  grow = 자라나는 연출(0~1, 1 이면 다 자람)
+const hashOf = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+function makeManMesh(m) {
+  const g = new THREE.Group();
+  const part = (geo, mat, x, y, z, s) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); if (s) o.scale.setScalar(s); g.add(o); return o; };
+  const rs = m.n === 2 ? [0.42, 0.27] : [0.42, 0.31, 0.22];
+  const ys = [];
+  rs.forEach((r, i) => { ys.push(i === 0 ? r * 0.85 : ys[i - 1] + rs[i - 1] * 0.78 + r * 0.78); part(manGeo.ball, manMat.snow, 0, ys[i], 0, r); });
+  const hr = rs[rs.length - 1], hy = ys[ys.length - 1], br = rs[rs.length - 2], by = ys[ys.length - 2];
+  // 얼굴: 숯 눈, 당근 코, 숯 입
+  for (const sx of [-1, 1]) part(manGeo.dot, manMat.coal, sx * hr * 0.36, hy + hr * 0.22, hr * 0.9, 0.035);
+  const nose = part(manGeo.nose, manMat.carrot, 0, hy, hr * 0.95 + 0.09); nose.rotation.x = Math.PI / 2;
+  for (let k = -2; k <= 2; k++) part(manGeo.dot, manMat.coal, k * hr * 0.18, hy - hr * 0.38 + k * k * 0.012, hr * 0.88, 0.022);
+  // 단추, 나뭇가지 팔
+  for (let k = 0; k < 3; k++) { const dy = br * (0.45 - k * 0.38); part(manGeo.dot, manMat.coal, 0, by + dy, Math.sqrt(br * br - dy * dy) * 0.98, 0.04); }
+  for (const sx of [-1, 1]) { const a = part(manGeo.arm, manMat.stick, sx * (br + 0.2), by + br * 0.3, 0); a.rotation.z = -sx * 1.05; }
+  // 목도리, 모자
+  const sc = part(manGeo.scarf, scarfMats[hashOf(m.id) % SCARF.length], 0, hy - hr * 0.82, 0, hr * 0.95); sc.rotation.x = Math.PI / 2;
+  const ht = hy + hr * 0.86;
+  part(manGeo.brim, manMat.hat, 0, ht, 0); part(manGeo.crown, manMat.hat, 0, ht + 0.14, 0); part(manGeo.band, manMat.band, 0, ht + 0.05, 0);
+  g.position.set(m.x, 0, m.z); g.rotation.y = m.f;
+  return g;
+}
+function renderSnowmen() {
+  const list = vil.tree.men;
+  menNow = list;
+  const ids = new Set(list.map((m) => m.id));
+  for (const [id, o] of menObj) if (!ids.has(id)) { menGroup.remove(o.g); menObj.delete(id); }
+  for (const m of list) {
+    if (menObj.has(m.id)) continue;
+    const g = makeManMesh(m), fresh = Math.abs(Date.now() - m.at) < 8000; // 방금 세운 눈사람만 자라나는 연출
+    if (fresh) g.scale.setScalar(0.01);
+    menGroup.add(g); menObj.set(m.id, { g, grow: fresh ? 0 : 1 });
+  }
+}
+function manSpot(x, z) {
+  const r = Math.hypot(x, z);
+  if (r < TREE_R + 0.9 || r > R_EDGE - 0.3) return false;
+  for (let i = 0; i < VIL_MAX; i++) { const [hx, hz] = posOf(i); if (Math.hypot(x - hx, z - hz) < 2.7) return false; }
+  for (const m of menNow) if (Math.hypot(x - m.x, z - m.z) < 1.0) return false;
+  return true;
+}
+let lastManAt = -1e9;
+function buildSnowman() {
+  if (!vil.id || !member) return false;
+  const t = performance.now(); if (t - lastManAt < 1500) return false;
+  const a = fp ? fy : me.face || 0, x = pos.x + Math.sin(a) * 1.3, z = pos.z + Math.cos(a) * 1.3;
+  if (!manSpot(x, z)) { toast('여기는 눈사람을 세우기엔 좁아요. 조금 넓은 곳에서 해 봐요'); return false; }
+  lastManAt = t;
+  const m = { id: rnd(6), x, z, f: Math.atan2(pos.x - x, pos.z - z), n: Math.random() < 0.4 ? 2 : 3, by: myName || '이웃', at: Date.now() };
+  vil.setTree((tr) => ({ ...tr, men: [...tr.men, m].slice(-SNOWMAN_MAX) }));
+  renderPlazaTree();
+  if (sync) sync.pushTree();
+  toast('⛄ 광장에 눈사람을 세웠어요!');
+  tone(784, 0.16, 0.08); tone(988, 0.2, 0.08, 0.12); tone(1175, 0.26, 0.08, 0.24);
+  return true;
+}
+$('manBtn').addEventListener('click', buildSnowman);
+
+/* ───────── 선물 찾기 (집의 "같이 놀기" 선물 찾기를 광장에) ───────── */
+// 놀이 판의 "🎁 선물 찾기" → 광장 곳곳에 반짝이는 선물 HUNT_N 개가 생긴다. 걸어가 닿으면(GRAB_R) 줍는다. HUNT_MS 안에 다 주우면 끝.
+// 판은 저장하지 않고 소식으로만 오간다(한 번에 한 판):
+//   { t: 'hunt', g, pts: [[x, z]…], got: [[n, 이름]…], left }  판 (시작한 사람이 보낸다. 판 도중에 온 사람에게도 다시 보낸다)
+//   { t: 'grab', g, n }                                      n 번 선물을 내가 주웠다 (먼저 받은 것이 이긴다)
+// 혼자 하면 다 찾은 시간이 이 기기의 기록(key('vhuntBest'))으로 남는다. 여럿이면 많이 주운 사람이 1등.
+const HUNT_N = 8, HUNT_MS = 90000, GRAB_R = 0.65;
+let hunt = null; // { g, lead, solo, t0, end, mine, pts: [{ x, z, by, me, m }] }
+const giftGeo = { box: new THREE.BoxGeometry(0.42, 0.36, 0.42), rib1: new THREE.BoxGeometry(0.44, 0.38, 0.08), rib2: new THREE.BoxGeometry(0.08, 0.38, 0.44), bow: new THREE.TorusGeometry(0.08, 0.028, 6, 10) };
+const GIFT_COL = [0xD9483B, 0x2F9E6E, 0x3B6FD9, 0xE0A126, 0x9B59B6];
+const okG = (v) => typeof v === 'string' && /^[a-z0-9]{4,12}$/.test(v);
+function giftMesh(n) {
+  const g = new THREE.Group(), rib = basic(0xFFE27A);
+  mesh(giftGeo.box, basic(GIFT_COL[n % GIFT_COL.length]), 0, 0, 0, g);
+  mesh(giftGeo.rib1, rib, 0, 0, 0, g); mesh(giftGeo.rib2, rib, 0, 0, 0, g);
+  for (const s of [-1, 1]) { const b = mesh(giftGeo.bow, rib, s * 0.07, 0.24, 0, g); b.rotation.y = Math.PI / 2; b.rotation.x = s * 0.5; }
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: flake, color: 0xFFE9A8, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  glow.scale.setScalar(1.25); g.add(glow);
+  scene.add(g);
+  return g;
+}
+function dropGift(p) {
+  if (!p.m) return;
+  scene.remove(p.m);
+  p.m.traverse((o) => { if (o.material) o.material.dispose(); }); // 모양(giftGeo)과 눈송이 그림(flake)은 같이 쓰므로 두고 재질만
+  p.m = null;
+}
+const nameOf = (id) => (id === 'me' ? myName || '나' : (others.get(id) && others.get(id).name) || '친구');
+function huntSpots() {
+  const pts = [];
+  for (let tries = 0; pts.length < HUNT_N && tries < 800; tries++) {
+    const a = Math.random() * Math.PI * 2, r = TREE_R + 1.4 + Math.random() * (R_EDGE - TREE_R - 2.2), x = Math.sin(a) * r, z = Math.cos(a) * r;
+    if (!manSpot(x, z) || Math.hypot(x - pos.x, z - pos.z) < 2) continue;
+    if (pts.some((p) => Math.hypot(p[0] - x, p[1] - z) < 2.2)) continue;
+    pts.push([Math.round(x * 100) / 100, Math.round(z * 100) / 100]);
+  }
+  return pts;
+}
+function setHunt(h, lead) {
+  clearHunt();
+  const t = performance.now();
+  hunt = { g: h.g, lead, solo: lead && others.size === 0, t0: t, end: t + h.left, mine: 0, pts: h.pts.map(([x, z]) => ({ x, z, by: '', me: false, m: null })) };
+  for (const [n, who] of h.got) if (hunt.pts[n]) hunt.pts[n].by = who;
+  hunt.pts.forEach((p, n) => { if (!p.by) { p.m = giftMesh(n); p.m.position.set(p.x, 0.3, p.z); } });
+  $('huntBar').hidden = false;
+  paintHunt();
+}
+function clearHunt() {
+  if (hunt) for (const p of hunt.pts) dropGift(p);
+  hunt = null;
+  $('huntBar').hidden = true;
+}
+function sendHunt() {
+  if (!sync || !hunt) return;
+  sync.send({ t: 'hunt', g: hunt.g, pts: hunt.pts.map((p) => [p.x, p.z]), got: hunt.pts.map((p, n) => (p.by ? [n, p.by] : null)).filter(Boolean), left: Math.max(0, Math.round(hunt.end - performance.now())) });
+}
+function startHunt() {
+  if (!member) return false;
+  if (hunt) { toast('선물 찾기가 벌써 진행 중이에요'); return false; }
+  const pts = huntSpots();
+  if (pts.length < 3) { toast('선물을 숨길 자리가 없어요'); return false; }
+  setHunt({ g: rnd(8), pts, got: [], left: HUNT_MS }, true);
+  sendHunt();
+  toast(`🎁 광장 곳곳에 선물 ${pts.length}개를 숨겼어요! 걸어가서 주워요`);
+  tone(659, 0.14, 0.08); tone(880, 0.18, 0.08, 0.12);
+  return true;
+}
+function gotHunt(m, from) {
+  if (!okG(m.g) || !Array.isArray(m.pts) || !m.pts.length || m.pts.length > 12) return;
+  const pts = [];
+  for (const p of m.pts) { if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || Math.hypot(p[0], p[1]) > 20) return; pts.push([p[0], p[1]]); }
+  const got = (Array.isArray(m.got) ? m.got : []).filter((x) => Array.isArray(x) && Number.isInteger(x[0]) && x[0] >= 0 && x[0] < pts.length).map((x) => [x[0], clean(x[1], 12) || '친구']);
+  const left = Number.isFinite(m.left) ? Math.max(0, Math.min(HUNT_MS, m.left)) : 0;
+  if (hunt && hunt.g === m.g) { for (const [n, who] of got) take(n, who, false); return; } // 같은 판: 주운 것만 맞춘다
+  if (hunt || left < 1000) return; // 한 번에 한 판
+  setHunt({ g: m.g, pts, got, left }, false);
+  toast(`🎁 ${nameOf(from)}님이 선물 찾기를 시작했어요! 광장의 선물을 주워요`);
+}
+function gotGrab(m, from) {
+  if (!hunt || m.g !== hunt.g || !Number.isInteger(m.n)) return;
+  take(m.n, nameOf(from), false);
+}
+// n 번 선물을 who 가 주웠다. 이미 누가 주웠으면 그대로 둔다
+function take(n, who, mine) {
+  const p = hunt && hunt.pts[n];
+  if (!p || p.by) return false;
+  p.by = who; p.me = mine;
+  dropGift(p);
+  if (mine) shower(10);
+  if (mine) { hunt.mine++; toast(`🎁 선물을 주웠어요! (${hunt.mine}개)`); tone(988, 0.12, 0.09); tone(1319, 0.2, 0.09, 0.1); }
+  paintHunt();
+  if (hunt.pts.every((q) => q.by)) finishHunt();
+  return true;
+}
+function finishHunt() {
+  if (!hunt) return;
+  const h = hunt, found = h.pts.filter((p) => p.by).length, all = found === h.pts.length;
+  const sec = Math.round((performance.now() - h.t0) / 100) / 10;
+  let msg;
+  if (!found) msg = '🎁 시간이 다 됐어요. 선물은 다음에 찾아봐요';
+  else if (h.solo && all) {
+    const best = store.get(key('vhuntBest'));
+    const isNew = !(Number.isFinite(best) && best <= sec);
+    if (isNew) store.set(key('vhuntBest'), sec);
+    msg = isNew ? `🏆 ${sec}초 만에 다 찾았어요! 새 기록이에요` : `🎁 ${sec}초 만에 다 찾았어요! (내 기록 ${best}초)`;
+  } else {
+    const score = new Map();
+    for (const p of h.pts) if (p.by) { const k = p.me ? myName || '나' : p.by; score.set(k, (score.get(k) || 0) + 1); }
+    const [top, cnt] = [...score.entries()].sort((a, b) => b[1] - a[1])[0];
+    msg = `🎁 선물 찾기 끝! 1등 ${top} (${cnt}개)${h.mine ? ` · 나는 ${h.mine}개` : ''}`;
+  }
+  clearHunt();
+  toast(msg);
+  if (found) { tone(784, 0.16, 0.09); tone(988, 0.16, 0.09, 0.14); tone(1319, 0.32, 0.1, 0.28); shower(20); }
+}
+let huntPaintT = 0;
+function paintHunt() {
+  if (!hunt) return;
+  const left = hunt.pts.filter((p) => !p.by).length, ms = Math.max(0, hunt.end - performance.now()), s = Math.ceil(ms / 1000);
+  $('huntBar').textContent = `🎁 선물 찾기 · 남은 선물 ${left}/${hunt.pts.length} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} · 내가 주운 것 ${hunt.mine}`;
+}
+// 그림마다: 선물이 둥실거리며 돌고, 가까이 가면 줍는다. 시간이 다 되면 끝
+function tickHunt(dt, now) {
+  if (!hunt) return;
+  const g = hunt.g;
+  hunt.pts.forEach((p, n) => {
+    if (!p.m || p.by) return;
+    p.m.position.y = 0.3 + Math.sin(now / 320 + n) * 0.08;
+    p.m.rotation.y += dt * 1.4;
+    if (member && Math.hypot(pos.x - p.x, pos.z - p.z) < GRAB_R && take(n, myName || '나', true) && sync) sync.send({ t: 'grab', g, n });
+  });
+  if (!hunt) return; // 방금 다 주워서 끝났을 수 있다
+  if (performance.now() >= hunt.end) { finishHunt(); return; }
+  huntPaintT -= dt; if (huntPaintT <= 0) { huntPaintT = 0.25; paintHunt(); }
+}
+$('huntBtn').addEventListener('click', startHunt);
+
 /* ───────── 화면 아래 판 ───────── */
 let panel = '';
 function setPanel(k) {
@@ -651,6 +912,7 @@ function setPanel(k) {
   for (const b of document.querySelectorAll('#tabs button[data-m]')) b.setAttribute('aria-pressed', String(b.dataset.m === panel));
   if (panel === 'list') paintList();
   if (panel === 'tree') paintTreeUI();
+  applyPov(); // 아래 판이 열려 있으면 조이스틱은 숨긴다
 }
 for (const b of document.querySelectorAll('#tabs button[data-m]')) b.addEventListener('click', () => setPanel(b.dataset.m));
 for (const b of document.querySelectorAll('#tabs button[data-fx]')) b.addEventListener('click', () => { if (FX[b.dataset.fx](true) && sync) sync.send({ t: 'fx', k: b.dataset.fx }); });
@@ -817,7 +1079,7 @@ const FX = {
     if (busy) return false;
     countdown(3, () => {
       $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on');
-      renderer.render(scene, camera);
+      renderer.render(scene, cam());
       let url = ''; try { url = renderer.domElement.toDataURL('image/png'); } catch (_) {}
       if (url) { $('photoImg').src = url; $('photoSave').href = url; $('photoP').hidden = false; }
     }, '', () => tone(640, 0.1, 0.08));
@@ -829,7 +1091,14 @@ $('photoClose').addEventListener('click', () => { $('photoP').hidden = true; });
 /* ───────── 걷기 · 트리 꾸미기 탭 · 방향키 ───────── */
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let down = null;
-canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY }; });
+// 1인칭: 화면을 끌어서 둘러본다 (조금만 움직이고 떼면 누르기)
+canvas.addEventListener('pointermove', (e) => {
+  if (!down || !fp) return;
+  const mx = e.clientX - down.lx, my = e.clientY - down.ly; down.lx = e.clientX; down.ly = e.clientY;
+  fy -= mx * 0.005; fpitch = Math.max(-1.0, Math.min(0.9, fpitch + my * 0.004));
+});
+canvas.addEventListener('pointercancel', () => { down = null; });
 canvas.addEventListener('pointerup', (e) => {
   if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) { down = null; return; }
   down = null; tap(e.clientX, e.clientY);
@@ -838,7 +1107,7 @@ function tap(cx, cy) {
   if (full || !member) return;
   const r = canvas.getBoundingClientRect();
   ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
-  ray.setFromCamera(ndc, camera);
+  ray.setFromCamera(ndc, cam());
   if (panel === 'tree' && treeHit) {
     const th = ray.intersectObject(treeHit, false)[0];
     if (th) {
@@ -875,6 +1144,7 @@ function measure() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.fov = w < h ? 58 : 46; camera.updateProjectionMatrix();
+  eye.aspect = w / h; eye.fov = w < h ? 80 : 68; eye.updateProjectionMatrix(); // 세로 화면은 좌우가 좁으니 조금 더 넓게 본다
 }
 addEventListener('resize', measure);
 measure();
@@ -884,8 +1154,18 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   let mx = 0, mz = 0;
-  if (keys.has('arrowup') || keys.has('w')) mz -= 1; if (keys.has('arrowdown') || keys.has('s')) mz += 1;
-  if (keys.has('arrowleft') || keys.has('a')) mx -= 1; if (keys.has('arrowright') || keys.has('d')) mx += 1;
+  if (fp) {
+    // 1인칭: 보는 쪽 기준으로 앞뒤·옆걸음, ←→ 는 고개 돌리기
+    let fwd = -joy.y, side = joy.x, turn = 0;
+    if (keys.has('arrowup') || keys.has('w')) fwd += 1; if (keys.has('arrowdown') || keys.has('s')) fwd -= 1;
+    if (keys.has('a')) side -= 1; if (keys.has('d')) side += 1;
+    if (keys.has('arrowleft')) turn += 1; if (keys.has('arrowright')) turn -= 1;
+    if (turn) fy += turn * 2.2 * dt;
+    if (fwd || side) { pos.tx = null; const fx = Math.sin(fy), fz = Math.cos(fy); mx = fx * fwd - fz * side; mz = fz * fwd + fx * side; }
+  } else {
+    if (keys.has('arrowup') || keys.has('w')) mz -= 1; if (keys.has('arrowdown') || keys.has('s')) mz += 1;
+    if (keys.has('arrowleft') || keys.has('a')) mx -= 1; if (keys.has('arrowright') || keys.has('d')) mx += 1;
+  }
   let moved = false;
   if (!mx && !mz && pos.tx !== null) { const dx = pos.tx - pos.x, dz = pos.tz - pos.z, d = Math.hypot(dx, dz); if (d < 0.05) { pos.tx = null; if (pos.enter >= 0) { const i = pos.enter; pos.enter = -1; enter(i); } } else { mx = dx / d; mz = dz / d; if (d < 3.2 * dt) { mx *= d / (3.2 * dt); mz *= d / (3.2 * dt); } } }
   if (mx || mz) {
@@ -926,6 +1206,7 @@ function frame(now) {
     let hit = sb.m.position.y <= 0.15 || sb.t > 1.8;
     if (!hit && sb.fromId !== 'me' && Math.hypot(sb.m.position.x - pos.x, sb.m.position.z - pos.z) < 0.55) {
       hit = true; bubble('me', '❄️ 앗, 차가워!');
+      if (fp) toast('❄️ 앗, 차가워! 눈덩이에 맞았어요'); // 1인칭에서는 내 말풍선이 안 보인다
     }
     if (!hit) {
       for (const [id, o] of others) if (id !== sb.fromId && Math.hypot(sb.m.position.x - o.x, sb.m.position.z - o.z) < 0.55) { hit = true; bubble(id, '❄️ 앗!'); break; }
@@ -986,16 +1267,29 @@ function frame(now) {
     if (bulbTick > 0.08) { bulbTick = 0; paintTreeBulbs(now / 1000); }
     tree.starMesh.rotation.y += dt * 0.9;
   }
+  // 눈사람이 쑥 자라남, 선물 찾기
+  for (const o of menObj.values()) {
+    if (o.grow >= 1) continue;
+    o.grow = Math.min(1, o.grow + dt / 0.9);
+    const t = o.grow - 1; o.g.scale.setScalar(Math.max(0.01, 1 + 2.70158 * t * t * t + 1.70158 * t * t)); // 살짝 넘쳤다 돌아오기
+  }
+  tickHunt(dt, now);
   camAt.lerp(new THREE.Vector3(pos.x * 0.85, 0, pos.z * 0.85), Math.min(1, dt * 4));
   const far = innerWidth < innerHeight ? 1.25 : 1;
   camera.position.set(camAt.x, 9.5 * far, camAt.z + 12 * far); camera.lookAt(camAt.x, 1.2, camAt.z);
-  renderer.render(scene, camera);
+  if (fp) {
+    const c = Math.cos(fpitch);
+    eye.position.set(pos.x, EYE_H, pos.z);
+    eye.lookAt(pos.x + Math.sin(fy) * c, EYE_H + Math.sin(fpitch), pos.z + Math.cos(fy) * c);
+  }
+  renderer.render(scene, cam());
   frames++;
 }
 
 /* ───────── 시작 ───────── */
 rebuildHouses();
 renderPlazaTree();
+applyPov();
 if (!vil.id) $('introP').hidden = false;
 else {
   if (member) { vil.register({ roomId: home.id, key: home.key, name: myName, look }); rebuildHouses(); }
@@ -1016,5 +1310,9 @@ window.__vil = {
   get houses() { return houses.map((h, i) => ({ i, ...statusOf(i), win: !!h && h.win.length > 0 && h.win[0].material === winOn })); },
   where: (id) => (sync ? sync.where(id) : ''), enter, doorOf, walkTo, tap, fx: (k) => { const ok = FX[k](true); if (ok && sync) sync.send({ t: 'fx', k }); return ok; },
   addOrn, setLights, setStar, addWish, throwSnowball,
+  get fp() { return fp; }, pov: setPov, aim(y, p = 0.05) { fy = y; fpitch = p; },
+  get view() { return { yaw: fy, pitch: fpitch, eye: [eye.position.x, eye.position.y, eye.position.z], meShown: me.root.visible, stick: !$('stick').hidden }; },
+  buildSnowman, get men() { return vil.tree.men; }, get menShown() { return menObj.size; },
+  huntStart: startHunt, get hunt() { return hunt ? { g: hunt.g, left: hunt.pts.filter((p) => !p.by).length, mine: hunt.mine, pts: hunt.pts.map((p) => [p.x, p.z, p.by]) } : null; },
   fake(n) { for (let k = 0; k < n; k++) vil.register({ roomId: 'fake' + rnd(8), key: rnd(6), name: '이웃' + (k + 1) }); rebuildHouses(); if (sync) sync.roster(); },
 };

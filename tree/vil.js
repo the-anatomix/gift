@@ -3,7 +3,8 @@
 // 마을 (v = { id, slots, tree })
 // id = 마을 이름(#vil=이름 링크로 나눈다). 한 번 들어온 마을은 기기에 남아 다음부터는 링크 없이 "마을" 단추로 간다.
 // slots = 집 자리 8칸(0~7). 한 칸 = { slot, roomId, key, name, look, style, updatedAt, since }
-// tree = 광장 중앙 공용 트리 상태 { updatedAt, lit, lights, star, aurora, orns: [{ id, k, y, a }], wishes: [{ id, by, text, at }] }
+// tree = 광장 중앙 공용 트리 상태 { updatedAt, lit, lights, star, aurora, orns: [{ id, k, y, a }], wishes: [{ id, by, text, at }], men: [{ id, x, z, f, n, by, at }] }
+//   men = 광장에 세운 눈사람(SNOWMAN_MAX 개까지, 넘으면 오래된 것부터 녹는다). f = 바라보는 쪽, n = 2단·3단
 // 집 사본 (snaps = { roomId: { at, name, state } })
 // 마지막으로 받은 그 집의 모습(state.js 의 serialize). 주인이 없을 때 구경 전용으로 들어가는 데 쓴다.
 //
@@ -14,6 +15,7 @@ export const VIL_MAX = 8;
 export const VIL_RE = /^[a-z0-9]{6,20}$/;
 export const PTREE_MAX = 60;
 export const WISH_MAX = 30;
+export const SNOWMAN_MAX = 12;
 const ROOM = /^[a-z0-9]{6,20}$/, KEY = /^[a-z0-9]{4,12}$/;
 const SNAP_MAX = 150000;
 const LIGHT_MODES = new Set(['multi', 'warm', 'ice', 'twinkle', 'wave']);
@@ -25,7 +27,7 @@ export const rnd = (n) => { const a = new Uint8Array(n); crypto.getRandomValues(
 export const styleOf = (id) => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 8; };
 
 function defTree() {
-  return { updatedAt: 0, lit: false, lights: 'multi', star: 'gold', aurora: true, orns: [], wishes: [] };
+  return { updatedAt: 0, lit: false, lights: 'multi', star: 'gold', aurora: true, orns: [], wishes: [], men: [] };
 }
 
 function cleanTree(raw) {
@@ -55,6 +57,18 @@ function cleanTree(raw) {
       wishes.push({ id, by: str(w.by, 12) || '이웃', text, at: num(w.at) });
     }
   }
+  const seenM = new Set(), men = [];
+  if (Array.isArray(raw.men)) {
+    for (const m of raw.men.slice(-SNOWMAN_MAX)) {
+      if (!m || typeof m !== 'object') continue;
+      const id = str(m.id, 16), x = Number(m.x), z = Number(m.z), f = Number(m.f);
+      if (!id || seenM.has(id) || !Number.isFinite(x) || !Number.isFinite(z)) continue;
+      const r = Math.hypot(x, z);
+      if (r < 2.8 || r > 18) continue;
+      seenM.add(id);
+      men.push({ id, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, f: Number.isFinite(f) ? Math.round(f * 100) / 100 : 0, n: m.n === 2 ? 2 : 3, by: str(m.by, 12) || '이웃', at: num(m.at) });
+    }
+  }
   return {
     updatedAt: num(raw.updatedAt),
     lit: raw.lit === true,
@@ -63,6 +77,7 @@ function cleanTree(raw) {
     aurora: raw.aurora !== false,
     orns,
     wishes,
+    men,
   };
 }
 
@@ -102,7 +117,7 @@ export function makeVil(K) {
     get id() { return v ? v.id : ''; },
     get slots() { return v ? v.slots.map((e) => (e ? { ...e } : null)) : new Array(VIL_MAX).fill(null); },
     get count() { return v ? v.slots.filter(Boolean).length : 0; },
-    get tree() { const t = v ? v.tree : defTree(); return { ...t, orns: t.orns.map((o) => ({ ...o })), wishes: t.wishes.map((w) => ({ ...w })) }; },
+    get tree() { const t = v ? v.tree : defTree(); return { ...t, orns: t.orns.map((o) => ({ ...o })), wishes: t.wishes.map((w) => ({ ...w })), men: t.men.map((m) => ({ ...m })) }; },
     use(id, keep = false) {
       if (!VIL_RE.test(id || '')) return false;
       if (!v || v.id !== id) v = { id, slots: new Array(VIL_MAX).fill(null), tree: defTree() };
@@ -200,7 +215,7 @@ export function vilSync(vil, o) {
   const people = new Map();
   const ppl = new Map();
   let link = null, role = null, gen = 0, closed = false, retryT = 0, sentOwn = 0;
-  const OKT = new Set(['hi', 'roster', 'ptree', 'have', 'snap', 'pos', 'say', 'emo', 'fx', 'snow', 'bye']);
+  const OKT = new Set(['hi', 'roster', 'ptree', 'have', 'snap', 'pos', 'say', 'emo', 'fx', 'snow', 'hunt', 'grab', 'bye']);
   const put = (m, to) => { if (link) link.send(m, to); };
   function send(m) {
     if (!link) return;

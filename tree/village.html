@@ -71,6 +71,13 @@ button{font:inherit;color:inherit;touch-action:manipulation}
 .over .sheet p{margin:0;font-size:14px;line-height:1.55}
 .over .row .btn{flex:1}
 #photoImg{display:block;max-width:100%;max-height:calc(100dvh - 170px);object-fit:contain;border-radius:4px;margin:0 auto;transform:rotate(-1.2deg);box-shadow:0 4px 14px rgba(0,0,0,.28)}
+#top #pov[aria-pressed=true]{background:var(--choc);border-color:var(--choc);color:#FFF4E0}
+#stick{position:absolute;left:14px;bottom:calc(92px + env(safe-area-inset-bottom));width:104px;height:104px;border-radius:50%;z-index:3;touch-action:none;
+  background:rgba(255,252,245,.28);border:2px solid rgba(255,252,245,.6);display:flex;align-items:center;justify-content:center}
+#stick i{width:44px;height:44px;border-radius:50%;background:rgba(255,252,245,.92);box-shadow:0 2px 8px rgba(0,0,0,.3);pointer-events:none}
+body.fp #act{bottom:calc(210px + env(safe-area-inset-bottom))}
+#huntBar{position:absolute;left:50%;top:calc(104px + env(safe-area-inset-top));transform:translateX(-50%);z-index:4;max-width:calc(100vw - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:rgba(20,14,28,.82);color:#FFE9A8;font-size:13px;font-weight:800;padding:7px 14px;border-radius:999px;pointer-events:none}
 #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);color:#FFF4E0;font-size:14px;font-weight:700;z-index:9;transition:opacity .4s}
 #loading.done{opacity:0;pointer-events:none}
 </style>
@@ -79,8 +86,11 @@ button{font:inherit;color:inherit;touch-action:manipulation}
 <canvas id="c" aria-label="눈 내리는 크리스마스 마을 광장" tabindex="-1"></canvas>
 <div id="top">
   <div class="brand">🏘️ 우리 마을<span class="tag" id="online" data-m="off">혼자</span></div>
+  <button type="button" class="btn" id="pov" aria-label="1인칭으로 보기" aria-pressed="false">👁</button>
   <button type="button" class="btn" id="homeBtn">🏠 내 집</button>
 </div>
+<div id="huntBar" role="status" hidden></div>
+<div id="stick" hidden aria-label="걷기 조이스틱"><i></i></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="count" role="status" aria-live="assertive"></div>
 <div id="party" aria-hidden="true"></div>
@@ -99,6 +109,10 @@ button{font:inherit;color:inherit;touch-action:manipulation}
     <div class="row">
       <button type="button" class="btn main" id="snowBtn" style="flex:1">❄️ 눈덩이 던지기</button>
       <button type="button" class="btn" id="santaBtn" style="flex:1">🎅 산타 썰매 부르기</button>
+    </div>
+    <div class="row">
+      <button type="button" class="btn" id="manBtn" style="flex:1">⛄ 눈사람 세우기</button>
+      <button type="button" class="btn" id="huntBtn" style="flex:1">🎁 선물 찾기</button>
     </div>
   </div>
   <div id="treeP" class="sheet" hidden>
